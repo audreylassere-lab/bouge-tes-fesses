@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Installer les dependances
         run: npm install
@@ -31,7 +31,7 @@ jobs:
       - name: Construire le site
         run: npm run build
 
-      - name: Creer le projet Android
+      - name: Creer le projet Android si necessaire
         run: |
           if [ ! -f android/gradlew ]; then
             rm -rf android
