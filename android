@@ -1,5 +1,4 @@
-
-name: Construire APK Android - Bouge tes fesses
+name: Creer un fichier APK Android
 
 on:
   workflow_dispatch:
@@ -32,16 +31,18 @@ jobs:
       - name: Construire le site
         run: npm run build
 
-      - name: Verifier la configuration Android
+      - name: Creer le projet Android
         run: |
-          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
-            echo "Configuration Capacitor absente."
-            exit 1
+          if [ ! -f android/gradlew ]; then
+            rm -rf android
+            npx cap add android
           fi
 
-      - name: Construire APK
+      - name: Synchroniser Android
+        run: npx cap sync android
+
+      - name: Construire le fichier APK
         run: |
-          npx cap sync android
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
