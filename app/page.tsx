@@ -1,207 +1,103 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import {
+  Home,
   ArrowLeft,
   Star,
   Trophy,
-  CheckCircle2,
-  Footprints,
   Clock,
+  CheckCircle2,
   Plus,
+  Trash2,
   Settings,
-  Sun,
+  Volume2,
   Moon,
-  Heart,
-  Play,
+  Sun,
 } from "lucide-react";
-
-type Mission = {
-  id: string;
-  name: string;
-  period: "matin" | "soir";
-  custom?: boolean;
-};
 
 type Child = {
   name: string;
-  morning: string[];
-  evening: string[];
-  streak: number;
-  reward: boolean;
+  avatar: string;
+  eveningStreak: number;
+};
+
+type Mission = {
+  id: number;
+  name: string;
 };
 
 type Session = {
-  done: string[];
-  activeIndex: number;
-  deadline: number | null;
+  active: boolean;
+  deadline: number;
+  missionIndex: number;
+  completed: number[];
   nextReminder: number;
-  expired: boolean;
+  finished: boolean;
 };
 
-type Sessions = Record<string, Session>;
-
-const initialBank: Mission[] = [
-  { id: "m1", name: "Faire son lit", period: "matin" },
-  { id: "m2", name: "Aller aux toilettes", period: "matin" },
-  { id: "m3", name: "S'habiller", period: "matin" },
-  { id: "m4", name: "Mettre ses vêtements au sale", period: "matin" },
-  { id: "m5", name: "Se brosser les dents", period: "matin" },
-  { id: "m6", name: "Se coiffer", period: "matin" },
-  { id: "m7", name: "Prendre son petit-déjeuner", period: "matin" },
-  { id: "m8", name: "Débarrasser son bol", period: "matin" },
-  { id: "m9", name: "Préparer son cartable", period: "matin" },
-  { id: "m10", name: "Mettre ses chaussures", period: "matin" },
-  { id: "m11", name: "Mettre son manteau", period: "matin" },
-
-  { id: "s1", name: "Ranger ses chaussures", period: "soir" },
-  { id: "s2", name: "Ranger ses jouets", period: "soir" },
-  { id: "s3", name: "Ranger sa chambre", period: "soir" },
-  { id: "s4", name: "Préparer ses vêtements", period: "soir" },
-  { id: "s5", name: "Prendre sa douche", period: "soir" },
-  { id: "s6", name: "Mettre son pyjama", period: "soir" },
-  { id: "s7", name: "Se brosser les dents", period: "soir" },
-  { id: "s8", name: "Aller aux toilettes", period: "soir" },
-  { id: "s9", name: "Préparer son cartable", period: "soir" },
-  { id: "s10", name: "Lire une histoire", period: "soir" },
-  { id: "s11", name: "Mettre la table", period: "soir" },
-  { id: "s12", name: "Débarrasser la table", period: "soir" },
-  { id: "s13", name: "Nourrir l'animal", period: "soir" },
-  { id: "s14", name: "Aider à ranger le linge", period: "soir" },
-];
-
 const initialChildren: Child[] = [
-  {
-    name: "Louise",
-    morning: ["m1", "m2", "m3", "m5", "m7", "m9", "m10"],
-    evening: ["s2", "s3", "s5", "s6", "s7", "s9", "s10"],
-    streak: 0,
-    reward: false,
-  },
-  {
-    name: "Clément",
-    morning: ["m1", "m2", "m3", "m5", "m7", "m9", "m10"],
-    evening: ["s2", "s3", "s5", "s6", "s7", "s9", "s10"],
-    streak: 0,
-    reward: false,
-  },
+  { name: "Louise", avatar: "🦁", eveningStreak: 0 },
+  { name: "Clément", avatar: "🐍", eveningStreak: 0 },
 ];
 
-function emptySession(): Session {
-  return {
-    done: [],
-    activeIndex: -1,
-    deadline: null,
-    nextReminder: 90,
-    expired: false,
-  };
-}
+const initialBank = {
+  morning: [
+    "Se lever et faire son lit",
+    "Aller aux toilettes",
+    "S'habiller",
+    "Se brosser les dents",
+    "Se coiffer",
+    "Prendre son petit-déjeuner",
+    "Préparer ses affaires",
+  ],
+  evening: [
+    "Ranger ses jouets",
+    "Préparer ses vêtements pour demain",
+    "Prendre sa douche",
+    "Mettre son pyjama",
+    "Se brosser les dents",
+    "Préparer son cartable",
+    "Lire une histoire",
+  ],
+};
 
-function makeKey(index: number, period: "matin" | "soir") {
-  return `${index}-${period}`;
-}
+const emptySession = (): Session => ({
+  active: false,
+  deadline: 0,
+  missionIndex: 0,
+  completed: [],
+  nextReminder: 90,
+  finished: false,
+});
 
-function speak(message: string, level: number) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return;
-  }
-
-  window.speechSynthesis.cancel();
-
-  const voice = new SpeechSynthesisUtterance(message);
-  voice.lang = "fr-FR";
-  voice.volume = 1;
-  voice.pitch = level === 4 ? 1.25 : 1;
-  voice.rate = level === 4 ? 1.2 : 0.95;
-
-  window.speechSynthesis.speak(voice);
-}
-
-function alarm() {
-  try {
-    const audio = new AudioContext();
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-
-    oscillator.type = "sawtooth";
-    oscillator.frequency.value = 880;
-    oscillator.connect(gain);
-    gain.connect(audio.destination);
-    gain.gain.value = 0.18;
-
-    oscillator.start();
-
-    window.setTimeout(() => {
-      oscillator.stop();
-      audio.close();
-    }, 1800);
-  } catch {
-    speak("Attention ! Le temps est écoulé !", 4);
-  }
-}
-
-function Avatar({ child }: { child: number }) {
-  if (child === 0) {
-    return (
-      <svg viewBox="0 0 120 130" className="w-28 h-28 mx-auto">
-        <path d="M22 64 Q10 18 60 12 Q110 18 98 64 L105 119 Q60 132 15 119 Z" fill="#57351f" />
-        <ellipse cx="60" cy="60" rx="34" ry="42" fill="#f3c7a7" />
-        <path d="M25 48 Q17 9 60 12 Q103 9 95 48 Q80 31 60 32 Q40 31 25 48" fill="#57351f" />
-        <path d="M25 55 Q13 83 23 116 L35 119 L34 69 Z" fill="#57351f" />
-        <path d="M95 55 Q107 83 97 116 L85 119 L86 69 Z" fill="#57351f" />
-        <circle cx="47" cy="61" r="3" fill="#493024" />
-        <circle cx="73" cy="61" r="3" fill="#493024" />
-        <path d="M51 79 Q60 88 69 79" fill="none" stroke="#a64e55" strokeWidth="3" strokeLinecap="round" />
-        <path d="M30 119 Q60 105 90 119 L100 130 L20 130 Z" fill="#ec8eae" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg viewBox="0 0 120 130" className="w-28 h-28 mx-auto">
-      <path d="M24 65 Q12 15 60 12 Q108 15 96 65 L100 118 L20 118 Z" fill="#d5a33c" />
-      <ellipse cx="60" cy="60" rx="34" ry="42" fill="#f3c7a7" />
-      <path d="M26 48 Q20 12 60 12 Q100 12 94 48 Q78 32 60 32 Q42 32 26 48" fill="#e8bd56" />
-      <path d="M26 56 Q18 82 27 109 L37 112 L35 68 Z" fill="#d5a33c" />
-      <path d="M94 56 Q102 82 93 109 L83 112 L85 68 Z" fill="#d5a33c" />
-      <circle cx="47" cy="61" r="3" fill="#493024" />
-      <circle cx="73" cy="61" r="3" fill="#493024" />
-      <path d="M51 79 Q60 87 69 79" fill="none" stroke="#a64e55" strokeWidth="3" strokeLinecap="round" />
-      <path d="M30 119 Q60 105 90 119 L100 130 L20 130 Z" fill="#65a8d8" />
-    </svg>
-  );
-}
-
-export default function Home() {
-  const [children, setChildren] = useState<Child[]>(initialChildren);
-  const [bank, setBank] = useState<Mission[]>(initialBank);
-  const [sessions, setSessions] = useState<Sessions>({});
-  const [page, setPage] = useState<"home" | "child" | "adult">("home");
-  const [childIndex, setChildIndex] = useState(0);
-  const [period, setPeriod] = useState<"matin" | "soir">("matin");
-  const [newMission, setNewMission] = useState("");
+export default function HomePage() {
   const [ready, setReady] = useState(false);
+  const [children, setChildren] = useState(initialChildren);
+  const [bank, setBank] = useState(initialBank);
+  const [assignments, setAssignments] = useState<Record<string, string[]>>({});
+  const [sessions, setSessions] = useState<Record<string, Session>>({});
+  const [page, setPage] = useState("home");
+  const [selectedChild, setSelectedChild] = useState(0);
+  const [period, setPeriod] = useState<"morning" | "evening">("morning");
+  const [adultMode, setAdultMode] = useState(false);
+  const [newMission, setNewMission] = useState("");
   const [now, setNow] = useState(Date.now());
+
+  const sessionKey = (child: number, p: string) => `${child}-${p}`;
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("bouge-tes-fesses-v2");
+      const saved = localStorage.getItem("bouge-tes-fesses-v3");
       if (saved) {
         const data = JSON.parse(saved);
-        if (data.children) {
-          setChildren(
-            data.children.map((item: Child, index: number) => ({
-              ...item,
-              emoji: undefined,
-            }))
-          );
-        }
+        if (data.children) setChildren(data.children);
         if (data.bank) setBank(data.bank);
+        if (data.assignments) setAssignments(data.assignments);
         if (data.sessions) setSessions(data.sessions);
       }
     } catch {
-      // Les données initiales restent disponibles.
+      console.log("Chargement des données impossible");
     }
     setReady(true);
   }, []);
@@ -209,12 +105,66 @@ export default function Home() {
   useEffect(() => {
     if (!ready) return;
     localStorage.setItem(
-      "bouge-tes-fesses-v2",
-      JSON.stringify({ children, bank, sessions })
+      "bouge-tes-fesses-v3",
+      JSON.stringify({ children, bank, assignments, sessions })
     );
-  }, [children, bank, sessions, ready]);
+  }, [ready, children, bank, assignments, sessions]);
 
-  // Un seul moteur gère tous les chronomètres, même depuis l'accueil.
+  function speak(message: string, level = 1) {
+    if (!("speechSynthesis" in window)) return;
+
+    window.speechSynthesis.cancel();
+
+    const voice = new SpeechSynthesisUtterance(message);
+    voice.lang = "fr-FR";
+    voice.volume = 1;
+    voice.rate = level >= 4 ? 1.2 : level >= 3 ? 1.08 : 0.95;
+    voice.pitch = level >= 4 ? 1.25 : 1;
+
+    window.speechSynthesis.speak(voice);
+  }
+
+  function celebrate() {
+    try {
+      const AudioContextClass =
+        window.AudioContext ||
+        (window as typeof window & {
+          webkitAudioContext?: typeof AudioContext;
+        }).webkitAudioContext;
+
+      if (!AudioContextClass) return;
+
+      const audio = new AudioContextClass();
+      const notes = [523, 659, 784, 1047, 784, 1047];
+
+      notes.forEach((frequency, index) => {
+        const oscillator = audio.createOscillator();
+        const volume = audio.createGain();
+
+        oscillator.frequency.value = frequency;
+        oscillator.type = "sine";
+
+        volume.gain.setValueAtTime(0.001, audio.currentTime + index * 0.22);
+        volume.gain.exponentialRampToValueAtTime(
+          0.2,
+          audio.currentTime + index * 0.22 + 0.03
+        );
+        volume.gain.exponentialRampToValueAtTime(
+          0.001,
+          audio.currentTime + index * 0.22 + 0.2
+        );
+
+        oscillator.connect(volume);
+        volume.connect(audio.destination);
+
+        oscillator.start(audio.currentTime + index * 0.22);
+        oscillator.stop(audio.currentTime + index * 0.22 + 0.22);
+      });
+    } catch {
+      console.log("Son indisponible");
+    }
+  }
+
   useEffect(() => {
     if (!ready) return;
 
@@ -223,692 +173,507 @@ export default function Home() {
       setNow(currentTime);
 
       setSessions((previous) => {
-        let changed = false;
         const updated = { ...previous };
 
         Object.entries(previous).forEach(([key, session]) => {
-          if (session.deadline === null || session.expired) return;
+          if (!session.active) return;
 
-          const remaining = Math.max(
-            0,
-            Math.ceil((session.deadline - currentTime) / 1000)
+          const childIndex = Number(key.split("-")[0]);
+          const child = children[childIndex];
+          const p = key.split("-")[1] as "morning" | "evening";
+          const missions = assignments[key] || [];
+
+          if (!missions.length) return;
+
+          const elapsed = Math.floor(
+            (currentTime - (session.deadline - 600000)) / 1000
           );
-          const elapsed = 600 - remaining;
 
-          if (remaining === 0) {
-            updated[key] = {
-              ...session,
-              deadline: null,
-              expired: true,
-            };
-            changed = true;
+          if (currentTime >= session.deadline) {
+            speak("Temps écoulé ! On passe à la suite !", 4);
 
-            const [indexText, sessionPeriod] = key.split("-");
-            const index = Number(indexText);
+            const nextIndex = session.missionIndex + 1;
 
-            if (sessionPeriod === "soir") {
-              setChildren((previousChildren) =>
-                previousChildren.map((item, childNumber) =>
-                  childNumber === index ? { ...item, streak: 0 } : item
-                )
+            if (nextIndex >= missions.length) {
+              updated[key] = {
+                ...session,
+                active: false,
+                finished: true,
+              };
+
+              if (p === "evening") {
+                setChildren((old) =>
+                  old.map((item, index) =>
+                    index === childIndex
+                      ? {
+                          ...item,
+                          eveningStreak: item.eveningStreak + 1,
+                        }
+                      : item
+                  )
+                );
+              }
+
+              celebrate();
+            } else {
+              updated[key] = {
+                ...session,
+                missionIndex: nextIndex,
+                deadline: currentTime + 600000,
+                nextReminder: 90,
+                completed: [...session.completed, session.missionIndex],
+              };
+
+              speak(
+                "Bravo ! Maintenant : " + missions[nextIndex],
+                1
               );
             }
-
-            alarm();
             return;
           }
 
-          if (elapsed >= session.nextReminder) {
-            const reminderNumber = Math.floor(elapsed / 90);
-            const [indexText] = key.split("-");
-            const index = Number(indexText);
-            const selectedPeriod = key.endsWith("-soir") ? "soir" : "matin";
-            const selectedIds =
-              selectedPeriod === "matin"
-                ? children[index]?.morning
-                : children[index]?.evening;
+          if (elapsed >= session.nextReminder && elapsed < 600) {
+            const reminderLevel =
+              elapsed >= 540 ? 4 : elapsed >= 360 ? 3 : elapsed >= 180 ? 2 : 1;
 
-            const currentMissions = bank.filter((mission) =>
-              selectedIds?.includes(mission.id)
+            const messages = [
+              "Allez, on continue !",
+              "Attention, il faut avancer !",
+              "On se dépêche un peu maintenant !",
+              "ALLEZ ! Il faut terminer cette mission !",
+            ];
+
+            speak(
+              child.name +
+                ", tu dois toujours : " +
+                missions[session.missionIndex] +
+                ". " +
+                messages[reminderLevel - 1],
+              reminderLevel
             );
-            const task = currentMissions[session.activeIndex];
-
-            if (task) {
-              if (elapsed >= 540) {
-                speak(
-                  `${children[index]?.name || "Attention"} ! ÇA FAIT NEUF MINUTES ! Termine maintenant : ${task.name} !`,
-                  4
-                );
-              } else if (reminderNumber >= 3) {
-                speak(
-                  `${children[index]?.name || "Attention"}, il faut maintenant faire : ${task.name}. Allez, on s'y met !`,
-                  3
-                );
-              } else if (reminderNumber >= 2) {
-                speak(
-                  `Allez ${children[index]?.name || ""}, pense à : ${task.name}.`,
-                  2
-                );
-              } else {
-                speak(`${task.name}. C'est le moment de t'y mettre !`, 1);
-              }
-            }
 
             updated[key] = {
               ...session,
               nextReminder: session.nextReminder + 90,
             };
-            changed = true;
           }
         });
 
-        return changed ? updated : previous;
+        return updated;
       });
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [ready, children, bank]);
+  }, [ready, children, assignments]);
 
-  const child = children[childIndex];
-  const sessionKey = makeKey(childIndex, period);
-  const session = sessions[sessionKey] || emptySession();
+  function startSession() {
+    const key = sessionKey(selectedChild, period);
+    const missions = assignments[key] || [];
 
-  const selectedIds =
-    period === "matin" ? child.morning : child.evening;
-
-  const missions = bank.filter((mission) =>
-    selectedIds.includes(mission.id)
-  );
-
-  const currentMission = missions[session.activeIndex];
-
-  const seconds =
-    session.deadline === null
-      ? 600
-      : Math.max(0, Math.ceil((session.deadline - now) / 1000));
-
-  function updateSession(
-    key: string,
-    changes: Partial<Session>
-  ) {
-    setSessions((previous) => ({
-      ...previous,
-      [key]: {
-        ...(previous[key] || emptySession()),
-        ...changes,
-      },
-    }));
-  }
-
-  function openChild(index: number) {
-    setChildIndex(index);
-    setPeriod("matin");
-    setPage("child");
-  }
-
-  function startMissions() {
-    if (missions.length === 0) return;
-
-    const key = sessionKey;
-    updateSession(key, {
-      done: [],
-      activeIndex: 0,
-      deadline: Date.now() + 600000,
-      nextReminder: 90,
-      expired: false,
-    });
-
-    // Active la synthèse vocale après le clic de l'enfant.
-    speak("Top départ ! C'est parti !", 1);
-  }
-
-  function celebrate() {
-    try {
-      const audio = new AudioContext();
-      [523, 659, 784, 1047].forEach((frequency, index) => {
-        const oscillator = audio.createOscillator();
-        const gain = audio.createGain();
-        oscillator.frequency.value = frequency;
-        oscillator.connect(gain);
-        gain.connect(audio.destination);
-        gain.gain.setValueAtTime(
-          0.12,
-          audio.currentTime + index * 0.18
-        );
-        gain.gain.exponentialRampToValueAtTime(
-          0.001,
-          audio.currentTime + index * 0.18 + 0.3
-        );
-        oscillator.start(audio.currentTime + index * 0.18);
-        oscillator.stop(audio.currentTime + index * 0.18 + 0.3);
-      });
-    } catch {
-      // La validation fonctionne même sans son.
-    }
-  }
-
-  function completeMission() {
-    if (!currentMission || session.expired) return;
-
-    const updatedDone = [...session.done, currentMission.id];
-
-    if (session.activeIndex + 1 < missions.length) {
-      updateSession(sessionKey, {
-        done: updatedDone,
-        activeIndex: session.activeIndex + 1,
-        deadline: Date.now() + 600000,
-        nextReminder: 90,
-      });
-      speak("Bravo ! Mission suivante !", 1);
+    if (!missions.length) {
+      alert("Il faut d'abord choisir des missions !");
       return;
     }
 
-    updateSession(sessionKey, {
-      done: updatedDone,
-      activeIndex: -1,
-      deadline: null,
-    });
+    setSessions((old) => ({
+      ...old,
+      [key]: {
+        active: true,
+        deadline: Date.now() + 600000,
+        missionIndex: 0,
+        completed: [],
+        nextReminder: 90,
+        finished: false,
+      },
+    }));
 
-    celebrate();
+    speak("Top départ ! C'est parti !", 1);
+  }
 
-    if (period === "soir") {
-      setChildren((previous) =>
-        previous.map((item, index) => {
-          if (index !== childIndex) return item;
-          const nextStreak = item.streak + 1;
+  function completeMission() {
+    const key = sessionKey(selectedChild, period);
+    const session = sessions[key] || emptySession();
+    const missions = assignments[key] || [];
 
-          if (nextStreak >= 10) {
-            return { ...item, streak: 0, reward: true };
-          }
+    const nextIndex = session.missionIndex + 1;
 
-          return { ...item, streak: nextStreak };
-        })
-      );
+    if (nextIndex >= missions.length) {
+      setSessions((old) => ({
+        ...old,
+        [key]: {
+          ...session,
+          active: false,
+          finished: true,
+          completed: [...session.completed, session.missionIndex],
+        },
+      }));
+
+      if (period === "evening") {
+        setChildren((old) =>
+          old.map((child, index) =>
+            index === selectedChild
+              ? { ...child, eveningStreak: child.eveningStreak + 1 }
+              : child
+          )
+        );
+      }
+
+      celebrate();
+      speak("Félicitations ! Toutes les missions sont terminées !", 2);
+    } else {
+      setSessions((old) => ({
+        ...old,
+        [key]: {
+          ...session,
+          missionIndex: nextIndex,
+          deadline: Date.now() + 600000,
+          nextReminder: 90,
+          completed: [...session.completed, session.missionIndex],
+        },
+      }));
+
+      speak("Bravo ! Mission suivante : " + missions[nextIndex], 1);
     }
   }
 
-  function toggleMission(id: string) {
-    setChildren((previous) =>
-      previous.map((item, index) => {
-        if (index !== childIndex) return item;
+  function toggleMission(mission: string) {
+    const key = sessionKey(selectedChild, period);
 
-        const list = period === "matin" ? item.morning : item.evening;
-        const updated = list.includes(id)
-          ? list.filter((missionId) => missionId !== id)
-          : [...list, id];
+    setAssignments((old) => {
+      const current = old[key] || [];
+      const updated = current.includes(mission)
+        ? current.filter((item) => item !== mission)
+        : [...current, mission];
 
-        return period === "matin"
-          ? { ...item, morning: updated }
-          : { ...item, evening: updated };
-      })
-    );
+      return { ...old, [key]: updated };
+    });
   }
 
   function addMission() {
-    if (!newMission.trim()) return;
+    const value = newMission.trim();
+    if (!value) return;
 
-    const mission: Mission = {
-      id: `custom-${Date.now()}`,
-      name: newMission.trim(),
-      period,
-      custom: true,
-    };
+    setBank((old) => ({
+      ...old,
+      [period]: [...old[period], value],
+    }));
 
-    setBank((previous) => [...previous, mission]);
     setNewMission("");
   }
 
-  function formatTime(value: number) {
-    const minutes = Math.floor(value / 60);
-    const secondsLeft = value % 60;
+  function formatTime(milliseconds: number) {
+    const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const remaining = seconds % 60;
     return `${String(minutes).padStart(2, "0")}:${String(
-      secondsLeft
+      remaining
     ).padStart(2, "0")}`;
   }
 
   if (!ready) {
-    return <main className="min-h-screen bg-purple-50" />;
+    return (
+      <main className="min-h-screen flex items-center justify-center">
+        Chargement...
+      </main>
+    );
   }
 
+  const key = sessionKey(selectedChild, period);
+  const session = sessions[key] || emptySession();
+  const missions = assignments[key] || [];
+  const currentMission = missions[session.missionIndex];
+  const remaining = session.active ? session.deadline - now : 600000;
+
   return (
-    <main className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 text-slate-800">
-      <header className="bg-white/80 backdrop-blur border-b border-purple-100 px-5 py-5">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold text-purple-500 tracking-widest">
-              NOTRE PETITE AVENTURE
-            </p>
-            <h1 className="text-2xl font-black text-purple-800">
-              Bouge tes fesses !
-            </h1>
-          </div>
+    <main className="min-h-screen bg-gradient-to-b from-indigo-100 via-white to-orange-100 p-4 text-slate-800">
+      <div className="max-w-xl mx-auto">
+        <header className="flex items-center justify-between mb-6">
           <button
-            onClick={() => setPage("adult")}
-            className="rounded-2xl bg-purple-100 p-3 text-purple-700"
-            aria-label="Espace adulte"
+            onClick={() => {
+              setPage("home");
+              setAdultMode(false);
+            }}
+            className="bg-white rounded-full p-3 shadow"
+          >
+            <Home />
+          </button>
+
+          <h1 className="text-2xl font-black text-indigo-700 text-center">
+            Bouge tes fesses !
+          </h1>
+
+          <button
+            onClick={() => setAdultMode(!adultMode)}
+            className="bg-white rounded-full p-3 shadow"
           >
             <Settings />
           </button>
-        </div>
-      </header>
+        </header>
 
-      <div className="max-w-4xl mx-auto p-5 pb-12">
         {page === "home" && (
-          <section>
-            <div className="text-center py-8">
-              <div className="text-6xl mb-3">🌈</div>
-              <h2 className="text-3xl font-black text-purple-800">
-                Prêts pour l'aventure ?
+          <>
+            <div className="text-center mb-6">
+              <h2 className="text-3xl font-black mb-2">
+                Coucou les champions !
               </h2>
-              <p className="text-slate-500 mt-2">
-                Choisis ton prénom pour découvrir tes missions !
+              <p className="text-slate-600">
+                Qui va relever le défi aujourd'hui ?
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              {children.map((item, index) => (
+            <div className="grid grid-cols-2 gap-4">
+              {children.map((child, index) => (
                 <button
-                  key={item.name}
-                  onClick={() => openChild(index)}
-                  className="bg-white rounded-3xl p-7 shadow-lg border-2 border-purple-100 hover:border-purple-400 transition text-left"
+                  key={child.name}
+                  onClick={() => {
+                    setSelectedChild(index);
+                    setPage("child");
+                  }}
+                  className="bg-white rounded-3xl p-5 shadow-lg border-2 border-white hover:border-indigo-300"
                 >
-                  <Avatar child={index} />
-                  <h3 className="text-2xl font-black text-purple-800 text-center">
-                    {item.name}
-                  </h3>
-                  <p className="text-slate-500 mt-1 text-center">
-                    Voir mes missions
-                  </p>
-                  <div className="flex items-center justify-center gap-2 mt-5 text-amber-500 font-bold">
-                    <Star size={20} fill="currentColor" />
-                    {item.streak} / 10 soirées réussies
+                  <div className="text-7xl mb-3">{child.avatar}</div>
+                  <div className="text-2xl font-black">{child.name}</div>
+                  <div className="text-sm text-yellow-600 mt-2">
+                    <Star className="inline" size={16} />{" "}
+                    {child.eveningStreak} soirées réussies
                   </div>
                 </button>
               ))}
             </div>
 
-            <div className="mt-7 bg-white rounded-3xl p-5 shadow-sm text-center">
-              <Trophy className="mx-auto text-amber-400 mb-2" size={32} />
-              <h3 className="font-black text-purple-800">
-                Le défi des 10 soirées !
+            <div className="mt-8 bg-white rounded-3xl p-5 shadow">
+              <h3 className="text-xl font-bold mb-2">
+                <Trophy className="inline text-yellow-500 mr-2" />
+                Le défi des 10 soirées
               </h3>
-              <p className="text-sm text-slate-500 mt-1">
-                10 soirées réussies pour gagner le droit de demander une
-                récompense à maman.
+              <p className="text-slate-600">
+                Dix soirées réussies pour gagner le droit de demander une
+                récompense à maman !
               </p>
             </div>
-          </section>
+          </>
         )}
 
         {page === "child" && (
-          <section>
+          <>
             <button
               onClick={() => setPage("home")}
-              className="flex items-center gap-2 text-purple-700 font-bold mb-5"
+              className="flex items-center gap-2 mb-5 text-indigo-700 font-bold"
             >
-              <ArrowLeft size={20} /> Accueil
-            </button>
-
-            <div className="bg-white rounded-3xl p-6 shadow-lg mb-5">
-              <div className="text-center">
-                <Avatar child={childIndex} />
-                <h2 className="text-3xl font-black text-purple-800 mt-2">
-                  Bonjour {child.name} !
-                </h2>
-                <p className="text-slate-500 mt-1">
-                  Ta page personnelle
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mt-6">
-                <button
-                  onClick={() => setPeriod("matin")}
-                  className={`rounded-2xl p-4 font-bold ${
-                    period === "matin"
-                      ? "bg-amber-100 text-amber-800 ring-2 ring-amber-300"
-                      : "bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  <Sun className="mx-auto mb-2" />
-                  Le matin
-                </button>
-                <button
-                  onClick={() => setPeriod("soir")}
-                  className={`rounded-2xl p-4 font-bold ${
-                    period === "soir"
-                      ? "bg-indigo-100 text-indigo-800 ring-2 ring-indigo-300"
-                      : "bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  <Moon className="mx-auto mb-2" />
-                  Le soir
-                </button>
-              </div>
-            </div>
-
-            {period === "soir" && (
-              <div className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-3xl p-5 mb-5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-purple-100">
-                      Ton défi des 10 soirées
-                    </p>
-                    <p className="text-3xl font-black mt-1">
-                      {child.streak} / 10
-                    </p>
-                  </div>
-                  <div className="text-5xl">👩</div>
-                </div>
-                <div className="bg-white/30 h-3 rounded-full mt-4 overflow-hidden">
-                  <div
-                    className="bg-amber-300 h-full rounded-full"
-                    style={{ width: `${child.streak * 10}%` }}
-                  />
-                </div>
-                <p className="text-sm mt-2 text-purple-100">
-                  Encore {10 - child.streak} soirée(s) pour demander une
-                  récompense à maman !
-                </p>
-              </div>
-            )}
-
-            {child.reward && (
-              <div className="bg-amber-100 border-2 border-amber-300 rounded-3xl p-5 mb-5 text-center">
-                <div className="text-5xl">🎉👩</div>
-                <h3 className="font-black text-amber-900 text-xl mt-2">
-                  Bravo {child.name} !
-                </h3>
-                <p className="text-amber-800 mt-1">
-                  Tu as réussi 10 soirées ! Tu peux demander une récompense
-                  à maman !
-                </p>
-                <button
-                  onClick={() =>
-                    setChildren((previous) =>
-                      previous.map((item, index) =>
-                        index === childIndex
-                          ? { ...item, reward: false }
-                          : item
-                      )
-                    )
-                  }
-                  className="mt-4 bg-amber-500 text-white font-bold rounded-xl px-5 py-3"
-                >
-                  J'ai demandé ma récompense !
-                </button>
-              </div>
-            )}
-
-            <div className="bg-white rounded-3xl p-5 shadow-lg">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-xl font-black text-purple-800">
-                  Mes missions
-                </h3>
-                <span className="text-sm text-slate-400">
-                  {session.done.length} / {missions.length}
-                </span>
-              </div>
-
-              {missions.length === 0 ? (
-                <p className="text-center text-slate-500 py-6">
-                  Aucune mission pour le moment. Demande à maman d'en
-                  ajouter !
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {missions.map((mission, index) => (
-                    <div
-                      key={mission.id}
-                      className={`rounded-2xl p-4 flex items-center gap-3 ${
-                        session.done.includes(mission.id)
-                          ? "bg-green-50"
-                          : index === session.activeIndex
-                          ? "bg-purple-100 ring-2 ring-purple-300"
-                          : "bg-slate-50"
-                      }`}
-                    >
-                      {session.done.includes(mission.id) ? (
-                        <CheckCircle2 className="text-green-500" />
-                      ) : (
-                        <Footprints className="text-purple-500" />
-                      )}
-                      <span className="font-bold flex-1">
-                        {mission.name}
-                      </span>
-                      {session.done.includes(mission.id) && (
-                        <span className="text-green-600 text-sm font-bold">
-                          Fait !
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {session.activeIndex === -1 &&
-                session.done.length < missions.length &&
-                !session.expired && (
-                  <button
-                    onClick={startMissions}
-                    disabled={missions.length === 0}
-                    className="w-full mt-6 rounded-2xl bg-purple-600 text-white font-black text-lg py-4 flex items-center justify-center gap-2 disabled:opacity-40"
-                  >
-                    <Play fill="currentColor" /> TOP DÉPART !
-                  </button>
-                )}
-
-              {session.activeIndex >= 0 &&
-                currentMission &&
-                !session.expired && (
-                  <div className="mt-6 rounded-3xl bg-purple-50 p-5 text-center">
-                    <p className="text-purple-700 font-bold">
-                      Mission en cours
-                    </p>
-                    <h3 className="text-xl font-black text-purple-900 mt-2">
-                      {currentMission.name}
-                    </h3>
-                    <div className="flex justify-center items-center gap-2 my-5">
-                      <Clock className="text-purple-600" size={28} />
-                      <span className="text-5xl font-black text-purple-800 tabular-nums">
-                        {formatTime(seconds)}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-500 mb-4">
-                      Tu as 10 minutes pour réussir ta mission !
-                    </p>
-                    <button
-                      onClick={completeMission}
-                      className="w-full bg-green-500 text-white font-black rounded-2xl py-4"
-                    >
-                      <CheckCircle2 className="inline mr-2" />
-                      Mission terminée !
-                    </button>
-                  </div>
-                )}
-
-              {session.expired && (
-                <div className="mt-6 bg-red-50 rounded-2xl p-5 text-center">
-                  <Clock className="mx-auto text-red-500" size={35} />
-                  <h3 className="font-black text-red-700 text-xl mt-2">
-                    Le temps est écoulé !
-                  </h3>
-                  <p className="text-red-600 mt-1">
-                    Cette mission a dépassé les 10 minutes.
-                  </p>
-                  <button
-                    onClick={() =>
-                      updateSession(sessionKey, emptySession())
-                    }
-                    className="mt-4 bg-purple-600 text-white rounded-xl px-5 py-3 font-bold"
-                  >
-                    Recommencer
-                  </button>
-                </div>
-              )}
-
-              {session.done.length === missions.length &&
-                missions.length > 0 &&
-                session.activeIndex === -1 &&
-                !session.expired && (
-                  <div className="mt-6 text-center bg-green-50 rounded-3xl p-6">
-                    <div className="text-5xl">🏆</div>
-                    <h3 className="text-2xl font-black text-green-700 mt-2">
-                      Mission accomplie !
-                    </h3>
-                    <p className="text-green-700 mt-1">
-                      Bravo {child.name}, tu as terminé toutes tes missions !
-                    </p>
-                    <button
-                      onClick={() =>
-                        updateSession(sessionKey, emptySession())
-                      }
-                      className="mt-4 bg-purple-600 text-white rounded-xl px-5 py-3 font-bold"
-                    >
-                      Refaire mes missions
-                    </button>
-                  </div>
-                )}
-            </div>
-          </section>
-        )}
-
-        {page === "adult" && (
-          <section>
-            <button
-              onClick={() => setPage("home")}
-              className="flex items-center gap-2 text-purple-700 font-bold mb-5"
-            >
-              <ArrowLeft size={20} /> Accueil
+              <ArrowLeft size={20} /> Retour
             </button>
 
             <div className="text-center mb-6">
-              <div className="text-5xl">👩‍👧‍👦</div>
-              <h2 className="text-3xl font-black text-purple-800 mt-2">
-                Espace adulte
+              <div className="text-7xl">{children[selectedChild].avatar}</div>
+              <h2 className="text-3xl font-black">
+                {children[selectedChild].name}
               </h2>
-              <p className="text-slate-500">
-                Prépare les missions de chacun.
-              </p>
             </div>
 
-            <div className="bg-white rounded-3xl p-5 shadow-lg mb-5">
-              <h3 className="font-black text-purple-800 text-xl mb-4">
-                Choisir l'enfant
-              </h3>
-              <div className="grid grid-cols-2 gap-3">
-                {children.map((item, index) => (
-                  <button
-                    key={item.name}
-                    onClick={() => setChildIndex(index)}
-                    className={`rounded-2xl p-4 font-bold ${
-                      childIndex === index
-                        ? "bg-purple-600 text-white"
-                        : "bg-purple-50 text-purple-800"
-                    }`}
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              <button
+                onClick={() => setPeriod("morning")}
+                className={`rounded-2xl p-4 font-bold ${
+                  period === "morning"
+                    ? "bg-orange-400 text-white"
+                    : "bg-white"
+                }`}
+              >
+                <Sun className="mx-auto mb-1" />
+                Matin
+              </button>
+
+              <button
+                onClick={() => setPeriod("evening")}
+                className={`rounded-2xl p-4 font-bold ${
+                  period === "evening"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white"
+                }`}
+              >
+                <Moon className="mx-auto mb-1" />
+                Soir
+              </button>
+            </div>
+
+            {adultMode ? (
+              <section className="bg-white rounded-3xl p-5 shadow-lg mb-5">
+                <h3 className="text-xl font-black mb-3">
+                  Choisir les missions
+                </h3>
+
+                {bank[period].map((mission) => (
+                  <label
+                    key={mission}
+                    className="flex items-center gap-3 py-3 border-b"
                   >
-                    <span className="block mb-1">
-                      <Avatar child={index} />
-                    </span>
-                    {item.name}
-                  </button>
+                    <input
+                      type="checkbox"
+                      checked={missions.includes(mission)}
+                      onChange={() => toggleMission(mission)}
+                      className="w-5 h-5"
+                    />
+                    <span>{mission}</span>
+                  </label>
                 ))}
-              </div>
-            </div>
 
-            <div className="bg-white rounded-3xl p-5 shadow-lg">
-              <h3 className="font-black text-purple-800 text-xl mb-4">
-                Banque de missions
-              </h3>
-
-              <div className="grid grid-cols-2 gap-3 mb-5">
-                <button
-                  onClick={() => setPeriod("matin")}
-                  className={`rounded-2xl p-3 font-bold ${
-                    period === "matin"
-                      ? "bg-amber-100 text-amber-800"
-                      : "bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  <Sun className="inline mr-2" size={18} />
-                  Matin
-                </button>
-                <button
-                  onClick={() => setPeriod("soir")}
-                  className={`rounded-2xl p-3 font-bold ${
-                    period === "soir"
-                      ? "bg-indigo-100 text-indigo-800"
-                      : "bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  <Moon className="inline mr-2" size={18} />
-                  Soir
-                </button>
-              </div>
-
-              <p className="text-sm text-slate-500 mb-3">
-                Coche les missions à attribuer à {child.name}.
-              </p>
-
-              <div className="space-y-2">
-                {bank
-                  .filter((mission) => mission.period === period)
-                  .map((mission) => (
-                    <label
-                      key={mission.id}
-                      className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(mission.id)}
-                        onChange={() => toggleMission(mission.id)}
-                        className="w-5 h-5 accent-purple-600"
-                      />
-                      <span className="font-medium flex-1">
-                        {mission.name}
-                      </span>
-                      {mission.custom && (
-                        <span className="text-xs text-purple-500">
-                          Personnelle
-                        </span>
-                      )}
-                    </label>
-                  ))}
-              </div>
-
-              <div className="border-t border-purple-100 mt-6 pt-5">
-                <h4 className="font-black text-purple-800 mb-3">
-                  Créer une nouvelle mission
-                </h4>
-                <div className="flex gap-2">
+                <div className="flex gap-2 mt-4">
                   <input
                     value={newMission}
                     onChange={(event) => setNewMission(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") addMission();
-                    }}
-                    placeholder="Ex : Arroser les plantes"
-                    className="min-w-0 flex-1 border border-purple-200 rounded-xl px-3 py-3 outline-none focus:ring-2 focus:ring-purple-300"
+                    placeholder="Nouvelle mission..."
+                    className="min-w-0 flex-1 border rounded-xl px-3 py-2"
                   />
                   <button
                     onClick={addMission}
-                    className="bg-purple-600 text-white rounded-xl px-4"
-                    aria-label="Ajouter la mission"
+                    className="bg-indigo-600 text-white rounded-xl p-3"
                   >
                     <Plus />
                   </button>
                 </div>
-                <p className="text-xs text-slate-400 mt-2">
-                  La mission sera ajoutée à la banque de la période choisie.
-                  Tu pourras ensuite la cocher pour {child.name}.
-                </p>
-              </div>
-            </div>
 
-            <div className="mt-5 bg-purple-100 rounded-2xl p-4 text-sm text-purple-800">
-              <Heart className="inline mr-2" size={18} />
-              Les missions choisies sont enregistrées automatiquement.
-            </div>
-          </section>
+                <button
+                  onClick={() => setAdultMode(false)}
+                  className="w-full mt-4 bg-indigo-600 text-white rounded-xl p-3 font-bold"
+                >
+                  Terminer
+                </button>
+              </section>
+            ) : (
+              <>
+                <section className="bg-white rounded-3xl p-5 shadow-lg mb-5">
+                  <h3 className="text-xl font-black mb-3">
+                    Mes missions {period === "morning" ? "du matin" : "du soir"}
+                  </h3>
+
+                  {missions.length === 0 ? (
+                    <p className="text-slate-500">
+                      Aucune mission choisie pour le moment.
+                    </p>
+                  ) : (
+                    missions.map((mission, index) => (
+                      <div
+                        key={`${mission}-${index}`}
+                        className={`flex items-center gap-3 py-3 border-b ${
+                          session.completed.includes(index)
+                            ? "text-green-600"
+                            : ""
+                        }`}
+                      >
+                        <CheckCircle2
+                          className={
+                            session.completed.includes(index)
+                              ? "text-green-500"
+                              : "text-slate-300"
+                          }
+                        />
+                        <span
+                          className={
+                            session.completed.includes(index)
+                              ? "line-through"
+                              : ""
+                          }
+                        >
+                          {mission}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </section>
+
+                {session.finished ? (
+                  <div className="bg-yellow-100 rounded-3xl p-6 text-center shadow">
+                    <div className="text-6xl mb-3">🏆</div>
+                    <h3 className="text-2xl font-black">
+                      Bravo {children[selectedChild].name} !
+                    </h3>
+                    Toutes les missions sont terminées !
+                  </div>
+                ) : (
+                  <section className="bg-white rounded-3xl p-6 shadow-lg text-center">
+                    {session.active ? (
+                      <>
+                        <div className="text-sm font-bold text-indigo-600 mb-2">
+                          MISSION EN COURS
+                        </div>
+                        <h3 className="text-2xl font-black mb-4">
+                          {currentMission}
+                        </h3>
+                        <div className="text-5xl font-black text-indigo-700 mb-5 tabular-nums">
+                          {formatTime(remaining)}
+                        </div>
+                        <div className="text-slate-500 mb-4">
+                          Mission {session.missionIndex + 1} sur{" "}
+                          {missions.length}
+                        </div>
+                        <button
+                          onClick={completeMission}
+                          className="w-full bg-green-500 text-white rounded-2xl p-4 text-xl font-black"
+                        >
+                          <CheckCircle2 className="inline mr-2" />
+                          Mission terminée !
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <Clock
+                          size={48}
+                          className="mx-auto text-indigo-500 mb-3"
+                        />
+                        <h3 className="text-xl font-black mb-4">
+                          Prêt pour le défi ?
+                        </h3>
+                        <button
+                          onClick={startSession}
+                          disabled={missions.length === 0}
+                          className="w-full bg-indigo-600 disabled:bg-slate-300 text-white rounded-2xl p-4 text-xl font-black"
+                        >
+                          TOP DÉPART !
+                        </button>
+                      </>
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+
+            {period === "evening" && (
+              <section className="bg-white rounded-3xl p-5 shadow mt-5 text-center">
+                <div className="text-5xl mb-2">🤱</div>
+                <h3 className="text-xl font-black">
+                  La récompense de maman
+                </h3>
+                <p className="text-slate-600 mb-3">
+                  {children[selectedChild].eveningStreak} soirée(s) réussie(s)
+                  sur 10
+                </p>
+
+                <div className="flex gap-1 mb-3">
+                  {Array.from({ length: 10 }).map((_, index) => (
+                    <div
+                      key={index}
+                      className={`h-3 flex-1 rounded-full ${
+                        index < children[selectedChild].eveningStreak
+                          ? "bg-yellow-400"
+                          : "bg-slate-200"
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                {children[selectedChild].eveningStreak >= 10 ? (
+                  <p className="font-bold text-green-600">
+                    Tu peux demander une récompense à maman !
+                  </p>
+                ) : (
+                  <p className="text-sm text-slate-500">
+                    Encore{" "}
+                    {10 - children[selectedChild].eveningStreak} soirée(s) !
+                  </p>
+                )}
+              </section>
+            )}
+          </>
         )}
       </div>
     </main>
