@@ -31,11 +31,11 @@ jobs:
       - name: Construire le site
         run: npm run build
 
-      - name: Verifier le projet Android
+      - name: Creer le projet Android
         run: |
           if [ ! -f android/gradlew ]; then
-            echo "Le projet Android est incomplet."
-            exit 1
+            rm -rf android
+            npx cap add android
           fi
 
       - name: Synchroniser Android
