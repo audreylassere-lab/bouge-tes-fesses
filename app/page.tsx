@@ -44,7 +44,21 @@ export default function Home() {
   );
 
   const [active, setActive] = useState<string | null>(null);
+  const [startTime, setStartTime] = useState<number | null>(null);
+const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+  if (startTime === null) return;
 
+  const timer = setInterval(() => {
+    setElapsed(Math.floor((Date.now() - startTime) / 1000));
+  }, 1000);
+
+  return () => clearInterval(timer);
+}, [startTime]);
+
+  const minutes = Math.floor(elapsed / 60);
+const seconds = elapsed % 60;
+  const timeUp = elapsed >= 600;
   function validateTask(childName: string, index: number) {
     setChildren((previous) =>
       previous.map((child) =>
