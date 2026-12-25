@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import {
   Settings,
   Sun,
@@ -155,8 +154,15 @@ function formatTime(milliseconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
+// Voix : chargement du plugin uniquement sur le téléphone.
 async function speak(message: string, urgent = false) {
+  if (typeof window === "undefined") return;
+
   try {
+    const { TextToSpeech } = await import(
+      "@capacitor-community/text-to-speech"
+    );
+
     await TextToSpeech.speak({
       text: message,
       lang: "fr-FR",
@@ -173,12 +179,16 @@ async function speak(message: string, urgent = false) {
       utterance.lang = "fr-FR";
       utterance.volume = 1;
       utterance.rate = urgent ? 1.15 : 0.95;
+
       window.speechSynthesis.speak(utterance);
     }
   }
 }
 
+// Alarme sonore.
 function playAlarm() {
+  if (typeof window === "undefined") return;
+
   try {
     const AudioClass =
       window.AudioContext ||
@@ -236,6 +246,7 @@ export default function HomePage() {
     return `${childId}:${p}`;
   }
 
+  // Chargement des données sauvegardées.
   useEffect(() => {
     try {
       const saved = localStorage.getItem("bouge-tes-fesses-v4");
@@ -255,6 +266,7 @@ export default function HomePage() {
     setReady(true);
   }, []);
 
+  // Sauvegarde automatique.
   useEffect(() => {
     if (!ready) return;
 
@@ -264,9 +276,9 @@ export default function HomePage() {
     );
   }, [ready, children, bank, assignments, sessions]);
 
-  // Un seul moteur surveille tous les chronomètres.
+  // Moteur des chronomètres.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || typeof window === "undefined") return;
 
     const interval = window.setInterval(() => {
       const currentTime = Date.now();
@@ -278,6 +290,7 @@ export default function HomePage() {
 
       const updatedSessions = { ...currentSessions };
       const updatedChildren = [...currentChildren];
+
       let sessionsChanged = false;
       let childrenChanged = false;
 
@@ -285,9 +298,11 @@ export default function HomePage() {
         if (!session.active) return;
 
         const [childId, periodName] = key.split(":");
+
         const childIndex = currentChildren.findIndex(
           (child) => child.id === childId
         );
+
         const child = currentChildren[childIndex];
 
         if (!child) return;
@@ -298,7 +313,7 @@ export default function HomePage() {
 
         if (!currentTask) return;
 
-        // À 10 minutes : annonce et passage automatique à la mission suivante.
+        // Fin des dix minutes.
         if (currentTime >= session.deadline) {
           const nextIndex = session.missionIndex + 1;
 
@@ -323,7 +338,7 @@ export default function HomePage() {
             };
 
             speak(
-              `${child.name, ""}${child.name}, bravo ! Toutes tes missions sont terminées !`
+              `${child.name}, bravo ! Toutes tes missions sont terminées !`
             );
           } else {
             updatedSessions[key] = {
@@ -344,25 +359,26 @@ export default function HomePage() {
           return;
         }
 
-        // À 9 minutes : alarme et message nominatif.
         const elapsed = 600000 - (session.deadline - currentTime);
 
+        // Alerte à neuf minutes.
         if (elapsed >= 540000 && elapsed < 541000) {
           playAlarm();
+
           speak(
             `${child.name} ! Attention ! Il ne reste qu'une minute pour terminer : ${currentTask} !`,
             true
           );
         }
 
-        // Rappel toutes les 90 secondes, avec prénom et tâche.
+        // Rappels toutes les 90 secondes.
         if (currentTime >= session.nextReminderAt) {
           const elapsedSeconds = Math.floor(elapsed / 1000);
 
           const message =
             elapsedSeconds >= 450
               ? `${child.name}, dépêche-toi ! Tu dois terminer : ${currentTask} !`
-              : `${child.name, ""}${child.name}, rappelle-toi ta mission : ${currentTask}. Continue !`;
+              : `${child.name}, rappelle-toi ta mission : ${currentTask}. Continue !`;
 
           speak(message, elapsedSeconds >= 450);
 
@@ -382,6 +398,7 @@ export default function HomePage() {
     return () => window.clearInterval(interval);
   }, [ready]);
 
+  // Démarrer une routine.
   function startSession(child: Child) {
     const key = keyFor(child.id, period);
     const missions = assignments[key] || [];
@@ -408,6 +425,7 @@ export default function HomePage() {
     );
   }
 
+  // Terminer manuellement une mission.
   function finishMission(child: Child) {
     const key = keyFor(child.id, period);
     const session = sessions[key] || emptySession();
@@ -446,8 +464,11 @@ export default function HomePage() {
       );
 
       playAlarm();
+
       speak(
-        `${child.name}, félicitations ! Toutes tes missions du ${period === "morning" ? "matin" : "soir"} sont terminées !`
+        `${child.name}, félicitations ! Toutes tes missions du ${
+          period === "morning" ? "matin" : "soir"
+        } sont terminées !`
       );
     } else {
       setSessions((old) => ({
@@ -468,6 +489,7 @@ export default function HomePage() {
     }
   }
 
+  // Choisir ou retirer une mission.
   function toggleMission(child: Child, mission: string) {
     const key = keyFor(child.id, period);
 
@@ -483,6 +505,7 @@ export default function HomePage() {
     });
   }
 
+  // Ajouter une mission à la banque.
   function addMission() {
     const value = newMission.trim();
     if (!value) return;
@@ -495,6 +518,7 @@ export default function HomePage() {
     setNewMission("");
   }
 
+  // Ajouter un enfant.
   function addChild() {
     const name = newChildName.trim();
 
@@ -523,6 +547,7 @@ export default function HomePage() {
     setNewAvatar(defaultAvatar);
   }
 
+  // Recommencer une routine.
   function resetSession(child: Child) {
     const key = keyFor(child.id, period);
 
@@ -590,8 +615,11 @@ export default function HomePage() {
 
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-black">
-            {period === "morning" ? "Les missions du matin" : "Les missions du soir"}
+            {period === "morning"
+              ? "Les missions du matin"
+              : "Les missions du soir"}
           </h2>
+
           <span className="text-xs text-slate-500">
             {children.length} enfant(s)
           </span>
@@ -602,12 +630,12 @@ export default function HomePage() {
             const key = keyFor(child.id, period);
             const session = sessions[key] || emptySession();
             const missions = assignments[key] || [];
+
             const remaining = session.active
               ? session.deadline - now
               : 600000;
 
             const currentMission = missions[session.missionIndex];
-
             const completedCount = session.completed.length;
 
             return (
@@ -617,17 +645,24 @@ export default function HomePage() {
               >
                 <div className="flex items-center gap-3 mb-4">
                   <AvatarView avatar={child.avatar} />
+
                   <div className="min-w-0 flex-1">
                     <h3 className="text-2xl font-black truncate">
                       {child.name}
                     </h3>
+
                     <p className="text-sm text-slate-500">
                       {missions.length} missions prévues
                     </p>
                   </div>
+
                   <div className="text-right text-xs text-slate-500">
                     <Trophy size={20} className="ml-auto text-yellow-500 mb-1" />
-                    <div>{period === "morning" ? child.morningWins : child.eveningWins}</div>
+                    <div>
+                      {period === "morning"
+                        ? child.morningWins
+                        : child.eveningWins}
+                    </div>
                     <div>réussites</div>
                   </div>
                 </div>
@@ -649,6 +684,7 @@ export default function HomePage() {
                           onChange={() => toggleMission(child, mission)}
                           className="w-5 h-5 accent-indigo-600"
                         />
+
                         <span>{mission}</span>
                       </label>
                     ))}
@@ -659,9 +695,11 @@ export default function HomePage() {
                       {session.finished ? (
                         <>
                           <div className="text-4xl mb-2">🏆</div>
+
                           <h4 className="text-xl font-black text-green-700">
                             Bravo {child.name} !
                           </h4>
+
                           <p className="text-sm text-slate-600">
                             Toutes les missions sont terminées !
                           </p>
@@ -671,25 +709,32 @@ export default function HomePage() {
                           <p className="text-xs font-black text-indigo-600 mb-2">
                             MISSION EN COURS
                           </p>
+
                           <h4 className="font-black text-lg min-h-12">
                             {currentMission}
                           </h4>
+
                           <div className="text-5xl font-black text-indigo-700 my-3 tabular-nums">
                             {formatTime(remaining)}
                           </div>
+
                           <p className="text-xs text-slate-500">
-                            Mission {session.missionIndex + 1} sur {missions.length}
+                            Mission {session.missionIndex + 1} sur{" "}
+                            {missions.length}
                           </p>
                         </>
                       ) : (
                         <>
                           <div className="text-4xl mb-2">🚀</div>
+
                           <h4 className="text-lg font-black">
                             Prêt(e), {child.name} ?
                           </h4>
+
                           <p className="text-sm text-slate-500">
                             Chaque mission dure 10 minutes.
                           </p>
+
                           <div className="text-4xl font-black text-indigo-700 my-3">
                             10:00
                           </div>
@@ -727,13 +772,20 @@ export default function HomePage() {
                     <div className="mt-4">
                       <div className="flex justify-between text-xs text-slate-500 mb-2">
                         <span>Progression</span>
-                        <span>{completedCount} / {missions.length}</span>
+                        <span>
+                          {completedCount} / {missions.length}
+                        </span>
                       </div>
+
                       <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
                         <div
                           className="h-full bg-green-500 rounded-full transition-all"
                           style={{
-                            width: `${missions.length ? (completedCount / missions.length) * 100 : 0}%`,
+                            width: `${
+                              missions.length
+                                ? (completedCount / missions.length) * 100
+                                : 0
+                            }%`,
                           }}
                         />
                       </div>
@@ -752,7 +804,10 @@ export default function HomePage() {
               Espace parents
             </h2>
 
-            <h3 className="font-bold mb-2">Ajouter une mission à la banque</h3>
+            <h3 className="font-bold mb-2">
+              Ajouter une mission à la banque
+            </h3>
+
             <div className="flex gap-2 mb-6">
               <input
                 value={newMission}
@@ -760,6 +815,7 @@ export default function HomePage() {
                 placeholder="Exemple : ranger ses chaussures"
                 className="min-w-0 flex-1 rounded-xl border p-3"
               />
+
               <button
                 onClick={addMission}
                 className="bg-indigo-600 text-white rounded-xl px-4"
@@ -788,12 +844,31 @@ export default function HomePage() {
               </div>
 
               <p className="text-sm font-semibold mb-2">Visage</p>
+
               <div className="flex flex-wrap gap-2 mb-4">
-                {["🙂", "😊", "😎", "🥰", "🦁", "🐯", "🐸", "🐵", "🐼", "🐻", "🐍"].map((value) => (
+                {[
+                  "🙂",
+                  "😊",
+                  "😎",
+                  "🥰",
+                  "🦁",
+                  "🐯",
+                  "🐸",
+                  "🐵",
+                  "🐼",
+                  "🐻",
+                  "🐍",
+                ].map((value) => (
                   <button
                     key={value}
-                    onClick={() => setNewAvatar((old) => ({ ...old, face: value }))}
-                    className={`text-2xl p-2 rounded-xl ${newAvatar.face === value ? "bg-indigo-200" : "bg-white"}`}
+                    onClick={() =>
+                      setNewAvatar((old) => ({ ...old, face: value }))
+                    }
+                    className={`text-2xl p-2 rounded-xl ${
+                      newAvatar.face === value
+                        ? "bg-indigo-200"
+                        : "bg-white"
+                    }`}
                   >
                     {value}
                   </button>
@@ -801,12 +876,19 @@ export default function HomePage() {
               </div>
 
               <p className="text-sm font-semibold mb-2">Yeux</p>
+
               <div className="flex flex-wrap gap-2 mb-4">
                 {["👀", "😉", "😎", "😍", "🤩", "🥹"].map((value) => (
                   <button
                     key={value}
-                    onClick={() => setNewAvatar((old) => ({ ...old, eyes: value }))}
-                    className={`text-2xl p-2 rounded-xl ${newAvatar.eyes === value ? "bg-indigo-200" : "bg-white"}`}
+                    onClick={() =>
+                      setNewAvatar((old) => ({ ...old, eyes: value }))
+                    }
+                    className={`text-2xl p-2 rounded-xl ${
+                      newAvatar.eyes === value
+                        ? "bg-indigo-200"
+                        : "bg-white"
+                    }`}
                   >
                     {value}
                   </button>
@@ -814,25 +896,41 @@ export default function HomePage() {
               </div>
 
               <p className="text-sm font-semibold mb-2">Coiffure</p>
+
               <div className="flex flex-wrap gap-2 mb-4">
-                {["〰️", "🦱", "🦰", "🦳", "💇", "🎀", "🧢", "👑"].map((value) => (
-                  <button
-                    key={value}
-                    onClick={() => setNewAvatar((old) => ({ ...old, hair: value }))}
-                    className={`text-2xl p-2 rounded-xl ${newAvatar.hair === value ? "bg-indigo-200" : "bg-white"}`}
-                  >
-                    {value}
-                  </button>
-                ))}
+                {["〰️", "🦱", "🦰", "🦳", "💇", "🎀", "🧢", "👑"].map(
+                  (value) => (
+                    <button
+                      key={value}
+                      onClick={() =>
+                        setNewAvatar((old) => ({ ...old, hair: value }))
+                      }
+                      className={`text-2xl p-2 rounded-xl ${
+                        newAvatar.hair === value
+                          ? "bg-indigo-200"
+                          : "bg-white"
+                      }`}
+                    >
+                      {value}
+                    </button>
+                  )
+                )}
               </div>
 
               <p className="text-sm font-semibold mb-2">Nez</p>
+
               <div className="flex flex-wrap gap-2">
                 {["👃", "🐽", "•", "♥️"].map((value) => (
                   <button
                     key={value}
-                    onClick={() => setNewAvatar((old) => ({ ...old, nose: value }))}
-                    className={`text-2xl p-2 rounded-xl ${newAvatar.nose === value ? "bg-indigo-200" : "bg-white"}`}
+                    onClick={() =>
+                      setNewAvatar((old) => ({ ...old, nose: value }))
+                    }
+                    className={`text-2xl p-2 rounded-xl ${
+                      newAvatar.nose === value
+                        ? "bg-indigo-200"
+                        : "bg-white"
+                    }`}
                   >
                     {value}
                   </button>
@@ -860,9 +958,14 @@ export default function HomePage() {
         {!parentMode && (
           <div className="mt-6 rounded-3xl bg-white p-4 shadow text-center">
             <Volume2 className="mx-auto text-indigo-600 mb-2" />
-            <p className="font-bold">Les rappels parlent toujours à l'enfant concerné.</p>
+
+            <p className="font-bold">
+              Les rappels parlent toujours à l'enfant concerné.
+            </p>
+
             <p className="text-xs text-slate-500 mt-1">
-              Les chronomètres sont indépendants. Laisse l'application ouverte pour les rappels.
+              Les chronomètres sont indépendants. Laisse l'application ouverte
+              pour les rappels.
             </p>
           </div>
         )}
