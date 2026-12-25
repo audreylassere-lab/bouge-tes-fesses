@@ -1,30 +1,36 @@
+
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import {
-  Home,
-  ArrowLeft,
-  Star,
-  Trophy,
-  Clock,
-  CheckCircle2,
-  Plus,
-  Trash2,
   Settings,
-  Volume2,
-  Moon,
   Sun,
+  Moon,
+  Plus,
+  CheckCircle2,
+  Trophy,
+  Volume2,
+  Play,
+  Users,
+  RotateCcw,
 } from "lucide-react";
 
-type Child = {
-  name: string;
-  avatar: string;
-  eveningStreak: number;
+type Period = "morning" | "evening";
+
+type Avatar = {
+  face: string;
+  eyes: string;
+  hair: string;
+  nose: string;
 };
 
-type Mission = {
-  id: number;
+type Child = {
+  id: string;
   name: string;
+  avatar: Avatar;
+  morningWins: number;
+  eveningWins: number;
 };
 
 type Session = {
@@ -32,16 +38,45 @@ type Session = {
   deadline: number;
   missionIndex: number;
   completed: number[];
-  nextReminder: number;
+  nextReminderAt: number;
   finished: boolean;
 };
 
+const defaultAvatar: Avatar = {
+  face: "🙂",
+  eyes: "👀",
+  hair: "🦱",
+  nose: "👃",
+};
+
 const initialChildren: Child[] = [
-  { name: "Louise", avatar: "🦁", eveningStreak: 0 },
-  { name: "Clément", avatar: "🐍", eveningStreak: 0 },
+  {
+    id: "louise",
+    name: "Louise",
+    avatar: {
+      face: "🦁",
+      eyes: "👀",
+      hair: "🦱",
+      nose: "👃",
+    },
+    morningWins: 0,
+    eveningWins: 0,
+  },
+  {
+    id: "clement",
+    name: "Clément",
+    avatar: {
+      face: "🐍",
+      eyes: "👀",
+      hair: "〰️",
+      nose: "👃",
+    },
+    morningWins: 0,
+    eveningWins: 0,
+  },
 ];
 
-const initialBank = {
+const initialBank: Record<Period, string[]> = {
   morning: [
     "Se lever et faire son lit",
     "Aller aux toilettes",
@@ -53,118 +88,183 @@ const initialBank = {
   ],
   evening: [
     "Ranger ses jouets",
-    "Préparer ses vêtements pour demain",
     "Prendre sa douche",
     "Mettre son pyjama",
     "Se brosser les dents",
-    "Préparer son cartable",
+    "Préparer ses affaires pour demain",
     "Lire une histoire",
   ],
 };
 
-const emptySession = (): Session => ({
-  active: false,
-  deadline: 0,
-  missionIndex: 0,
-  completed: [],
-  nextReminder: 90,
-  finished: false,
-});
+function makeDefaultAssignments(children: Child[]) {
+  const result: Record<string, string[]> = {};
+
+  children.forEach((child) => {
+    result[`${child.id}:morning`] = [...initialBank.morning];
+    result[`${child.id}:evening`] = [...initialBank.evening];
+  });
+
+  return result;
+}
+
+function emptySession(): Session {
+  return {
+    active: false,
+    deadline: 0,
+    missionIndex: 0,
+    completed: [],
+    nextReminderAt: 0,
+    finished: false,
+  };
+}
+
+function AvatarView({
+  avatar,
+  size = "large",
+}: {
+  avatar: Avatar;
+  size?: "small" | "large";
+}) {
+  return (
+    <div
+      className={`relative flex items-center justify-center rounded-full bg-white border-4 border-white shadow ${
+        size === "large" ? "w-24 h-24" : "w-14 h-14"
+      }`}
+    >
+      <span className={size === "large" ? "text-5xl" : "text-3xl"}>
+        {avatar.face}
+      </span>
+      <span className="absolute -top-1 right-1 text-xl">
+        {avatar.hair}
+      </span>
+      <span className="absolute bottom-3 left-1 text-sm">
+        {avatar.eyes}
+      </span>
+      <span className="absolute bottom-1 right-2 text-sm">
+        {avatar.nose}
+      </span>
+    </div>
+  );
+}
+
+function formatTime(milliseconds: number) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+
+  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
+
+async function speak(message: string, urgent = false) {
+  try {
+    await TextToSpeech.speak({
+      text: message,
+      lang: "fr-FR",
+      rate: urgent ? 1.15 : 0.95,
+      pitch: urgent ? 1.15 : 1,
+      volume: 1,
+      queueStrategy: 1,
+    });
+  } catch {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.lang = "fr-FR";
+      utterance.volume = 1;
+      utterance.rate = urgent ? 1.15 : 0.95;
+      window.speechSynthesis.speak(utterance);
+    }
+  }
+}
+
+function playAlarm() {
+  try {
+    const AudioClass =
+      window.AudioContext ||
+      (window as typeof window & {
+        webkitAudioContext?: typeof AudioContext;
+      }).webkitAudioContext;
+
+    if (!AudioClass) return;
+
+    const audio = new AudioClass();
+
+    [0, 0.3, 0.6].forEach((delay) => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+
+      oscillator.type = "square";
+      oscillator.frequency.value = 880;
+      gain.gain.value = 0.16;
+
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+
+      oscillator.start(audio.currentTime + delay);
+      oscillator.stop(audio.currentTime + delay + 0.18);
+    });
+  } catch {
+    // L'annonce vocale reste disponible si le son est bloqué.
+  }
+}
 
 export default function HomePage() {
   const [ready, setReady] = useState(false);
-  const [children, setChildren] = useState(initialChildren);
-  const [bank, setBank] = useState(initialBank);
-  const [assignments, setAssignments] = useState<Record<string, string[]>>({});
+  const [children, setChildren] = useState<Child[]>(initialChildren);
+  const [bank, setBank] = useState<Record<Period, string[]>>(initialBank);
+  const [assignments, setAssignments] = useState<Record<string, string[]>>(
+    makeDefaultAssignments(initialChildren)
+  );
   const [sessions, setSessions] = useState<Record<string, Session>>({});
-  const [page, setPage] = useState("home");
-  const [selectedChild, setSelectedChild] = useState(0);
-  const [period, setPeriod] = useState<"morning" | "evening">("morning");
-  const [adultMode, setAdultMode] = useState(false);
+  const [period, setPeriod] = useState<Period>("morning");
+  const [parentMode, setParentMode] = useState(false);
   const [newMission, setNewMission] = useState("");
+  const [newChildName, setNewChildName] = useState("");
+  const [newAvatar, setNewAvatar] = useState<Avatar>(defaultAvatar);
   const [now, setNow] = useState(Date.now());
 
-  const sessionKey = (child: number, p: string) => `${child}-${p}`;
+  const sessionsRef = useRef(sessions);
+  const childrenRef = useRef(children);
+  const assignmentsRef = useRef(assignments);
+
+  sessionsRef.current = sessions;
+  childrenRef.current = children;
+  assignmentsRef.current = assignments;
+
+  function keyFor(childId: string, p: Period) {
+    return `${childId}:${p}`;
+  }
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("bouge-tes-fesses-v3");
+      const saved = localStorage.getItem("bouge-tes-fesses-v4");
+
       if (saved) {
         const data = JSON.parse(saved);
+
         if (data.children) setChildren(data.children);
         if (data.bank) setBank(data.bank);
         if (data.assignments) setAssignments(data.assignments);
         if (data.sessions) setSessions(data.sessions);
       }
     } catch {
-      console.log("Chargement des données impossible");
+      console.log("Impossible de charger les données.");
     }
+
     setReady(true);
   }, []);
 
   useEffect(() => {
     if (!ready) return;
+
     localStorage.setItem(
-      "bouge-tes-fesses-v3",
+      "bouge-tes-fesses-v4",
       JSON.stringify({ children, bank, assignments, sessions })
     );
   }, [ready, children, bank, assignments, sessions]);
 
-  function speak(message: string, level = 1) {
-    if (!("speechSynthesis" in window)) return;
-
-    window.speechSynthesis.cancel();
-
-    const voice = new SpeechSynthesisUtterance(message);
-    voice.lang = "fr-FR";
-    voice.volume = 1;
-    voice.rate = level >= 4 ? 1.2 : level >= 3 ? 1.08 : 0.95;
-    voice.pitch = level >= 4 ? 1.25 : 1;
-
-    window.speechSynthesis.speak(voice);
-  }
-
-  function celebrate() {
-    try {
-      const AudioContextClass =
-        window.AudioContext ||
-        (window as typeof window & {
-          webkitAudioContext?: typeof AudioContext;
-        }).webkitAudioContext;
-
-      if (!AudioContextClass) return;
-
-      const audio = new AudioContextClass();
-      const notes = [523, 659, 784, 1047, 784, 1047];
-
-      notes.forEach((frequency, index) => {
-        const oscillator = audio.createOscillator();
-        const volume = audio.createGain();
-
-        oscillator.frequency.value = frequency;
-        oscillator.type = "sine";
-
-        volume.gain.setValueAtTime(0.001, audio.currentTime + index * 0.22);
-        volume.gain.exponentialRampToValueAtTime(
-          0.2,
-          audio.currentTime + index * 0.22 + 0.03
-        );
-        volume.gain.exponentialRampToValueAtTime(
-          0.001,
-          audio.currentTime + index * 0.22 + 0.2
-        );
-
-        oscillator.connect(volume);
-        volume.connect(audio.destination);
-
-        oscillator.start(audio.currentTime + index * 0.22);
-        oscillator.stop(audio.currentTime + index * 0.22 + 0.22);
-      });
-    } catch {
-      console.log("Son indisponible");
-    }
-  }
-
+  // Un seul moteur surveille tous les chronomètres.
   useEffect(() => {
     if (!ready) return;
 
@@ -172,106 +272,122 @@ export default function HomePage() {
       const currentTime = Date.now();
       setNow(currentTime);
 
-      setSessions((previous) => {
-        const updated = { ...previous };
+      const currentSessions = sessionsRef.current;
+      const currentChildren = childrenRef.current;
+      const currentAssignments = assignmentsRef.current;
 
-        Object.entries(previous).forEach(([key, session]) => {
-          if (!session.active) return;
+      const updatedSessions = { ...currentSessions };
+      const updatedChildren = [...currentChildren];
+      let sessionsChanged = false;
+      let childrenChanged = false;
 
-          const childIndex = Number(key.split("-")[0]);
-          const child = children[childIndex];
-          const p = key.split("-")[1] as "morning" | "evening";
-          const missions = assignments[key] || [];
+      Object.entries(currentSessions).forEach(([key, session]) => {
+        if (!session.active) return;
 
-          if (!missions.length) return;
+        const [childId, periodName] = key.split(":");
+        const childIndex = currentChildren.findIndex(
+          (child) => child.id === childId
+        );
+        const child = currentChildren[childIndex];
 
-          const elapsed = Math.floor(
-            (currentTime - (session.deadline - 600000)) / 1000
-          );
+        if (!child) return;
 
-          if (currentTime >= session.deadline) {
-            speak("Temps écoulé ! On passe à la suite !", 4);
+        const p = periodName as Period;
+        const missions = currentAssignments[key] || [];
+        const currentTask = missions[session.missionIndex];
 
-            const nextIndex = session.missionIndex + 1;
+        if (!currentTask) return;
 
-            if (nextIndex >= missions.length) {
-              updated[key] = {
-                ...session,
-                active: false,
-                finished: true,
-              };
+        // À 10 minutes : annonce et passage automatique à la mission suivante.
+        if (currentTime >= session.deadline) {
+          const nextIndex = session.missionIndex + 1;
 
-              if (p === "evening") {
-                setChildren((old) =>
-                  old.map((item, index) =>
-                    index === childIndex
-                      ? {
-                          ...item,
-                          eveningStreak: item.eveningStreak + 1,
-                        }
-                      : item
-                  )
-                );
-              }
+          if (nextIndex >= missions.length) {
+            updatedSessions[key] = {
+              ...session,
+              active: false,
+              finished: true,
+              completed: [...session.completed, session.missionIndex],
+            };
 
-              celebrate();
-            } else {
-              updated[key] = {
-                ...session,
-                missionIndex: nextIndex,
-                deadline: currentTime + 600000,
-                nextReminder: 90,
-                completed: [...session.completed, session.missionIndex],
-              };
-
-              speak(
-                "Bravo ! Maintenant : " + missions[nextIndex],
-                1
-              );
-            }
-            return;
-          }
-
-          if (elapsed >= session.nextReminder && elapsed < 600) {
-            const reminderLevel =
-              elapsed >= 540 ? 4 : elapsed >= 360 ? 3 : elapsed >= 180 ? 2 : 1;
-
-            const messages = [
-              "Allez, on continue !",
-              "Attention, il faut avancer !",
-              "On se dépêche un peu maintenant !",
-              "ALLEZ ! Il faut terminer cette mission !",
-            ];
+            updatedChildren[childIndex] = {
+              ...child,
+              morningWins:
+                p === "morning"
+                  ? child.morningWins + 1
+                  : child.morningWins,
+              eveningWins:
+                p === "evening"
+                  ? child.eveningWins + 1
+                  : child.eveningWins,
+            };
 
             speak(
-              child.name +
-                ", tu dois toujours : " +
-                missions[session.missionIndex] +
-                ". " +
-                messages[reminderLevel - 1],
-              reminderLevel
+              `${child.name, ""}${child.name}, bravo ! Toutes tes missions sont terminées !`
             );
-
-            updated[key] = {
+          } else {
+            updatedSessions[key] = {
               ...session,
-              nextReminder: session.nextReminder + 90,
+              missionIndex: nextIndex,
+              deadline: currentTime + 600000,
+              nextReminderAt: currentTime + 90000,
+              completed: [...session.completed, session.missionIndex],
             };
-          }
-        });
 
-        return updated;
+            speak(
+              `${child.name}, tes dix minutes sont terminées. Mission suivante : ${missions[nextIndex]}.`
+            );
+          }
+
+          sessionsChanged = true;
+          childrenChanged = true;
+          return;
+        }
+
+        // À 9 minutes : alarme et message nominatif.
+        const elapsed = 600000 - (session.deadline - currentTime);
+
+        if (elapsed >= 540000 && elapsed < 541000) {
+          playAlarm();
+          speak(
+            `${child.name} ! Attention ! Il ne reste qu'une minute pour terminer : ${currentTask} !`,
+            true
+          );
+        }
+
+        // Rappel toutes les 90 secondes, avec prénom et tâche.
+        if (currentTime >= session.nextReminderAt) {
+          const elapsedSeconds = Math.floor(elapsed / 1000);
+
+          const message =
+            elapsedSeconds >= 450
+              ? `${child.name}, dépêche-toi ! Tu dois terminer : ${currentTask} !`
+              : `${child.name, ""}${child.name}, rappelle-toi ta mission : ${currentTask}. Continue !`;
+
+          speak(message, elapsedSeconds >= 450);
+
+          updatedSessions[key] = {
+            ...session,
+            nextReminderAt: session.nextReminderAt + 90000,
+          };
+
+          sessionsChanged = true;
+        }
       });
+
+      if (sessionsChanged) setSessions(updatedSessions);
+      if (childrenChanged) setChildren(updatedChildren);
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [ready, children, assignments]);
+  }, [ready]);
 
-  function startSession() {
-    const key = sessionKey(selectedChild, period);
+  function startSession(child: Child) {
+    const key = keyFor(child.id, period);
     const missions = assignments[key] || [];
 
     if (!missions.length) {
-      alert("Il faut d'abord choisir des missions !");
+      alert("Les parents doivent d'abord choisir les missions.");
       return;
     }
 
@@ -282,20 +398,23 @@ export default function HomePage() {
         deadline: Date.now() + 600000,
         missionIndex: 0,
         completed: [],
-        nextReminder: 90,
+        nextReminderAt: Date.now() + 90000,
         finished: false,
       },
     }));
 
-    speak("Top départ ! C'est parti !", 1);
+    speak(
+      `${child.name}, top départ ! Ta mission est : ${missions[0]} !`
+    );
   }
 
-  function completeMission() {
-    const key = sessionKey(selectedChild, period);
+  function finishMission(child: Child) {
+    const key = keyFor(child.id, period);
     const session = sessions[key] || emptySession();
     const missions = assignments[key] || [];
-
     const nextIndex = session.missionIndex + 1;
+
+    if (!missions.length) return;
 
     if (nextIndex >= missions.length) {
       setSessions((old) => ({
@@ -308,44 +427,59 @@ export default function HomePage() {
         },
       }));
 
-      if (period === "evening") {
-        setChildren((old) =>
-          old.map((child, index) =>
-            index === selectedChild
-              ? { ...child, eveningStreak: child.eveningStreak + 1 }
-              : child
-          )
-        );
-      }
+      setChildren((old) =>
+        old.map((item) =>
+          item.id === child.id
+            ? {
+                ...item,
+                morningWins:
+                  period === "morning"
+                    ? item.morningWins + 1
+                    : item.morningWins,
+                eveningWins:
+                  period === "evening"
+                    ? item.eveningWins + 1
+                    : item.eveningWins,
+              }
+            : item
+        )
+      );
 
-      celebrate();
-      speak("Félicitations ! Toutes les missions sont terminées !", 2);
+      playAlarm();
+      speak(
+        `${child.name}, félicitations ! Toutes tes missions du ${period === "morning" ? "matin" : "soir"} sont terminées !`
+      );
     } else {
       setSessions((old) => ({
         ...old,
         [key]: {
           ...session,
+          active: true,
           missionIndex: nextIndex,
           deadline: Date.now() + 600000,
-          nextReminder: 90,
+          nextReminderAt: Date.now() + 90000,
           completed: [...session.completed, session.missionIndex],
         },
       }));
 
-      speak("Bravo ! Mission suivante : " + missions[nextIndex], 1);
+      speak(
+        `${child.name}, bravo ! Maintenant, tu dois : ${missions[nextIndex]}.`
+      );
     }
   }
 
-  function toggleMission(mission: string) {
-    const key = sessionKey(selectedChild, period);
+  function toggleMission(child: Child, mission: string) {
+    const key = keyFor(child.id, period);
 
     setAssignments((old) => {
       const current = old[key] || [];
-      const updated = current.includes(mission)
-        ? current.filter((item) => item !== mission)
-        : [...current, mission];
 
-      return { ...old, [key]: updated };
+      return {
+        ...old,
+        [key]: current.includes(mission)
+          ? current.filter((item) => item !== mission)
+          : [...current, mission],
+      };
     });
   }
 
@@ -361,320 +495,381 @@ export default function HomePage() {
     setNewMission("");
   }
 
-  function formatTime(milliseconds: number) {
-    const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
-    const minutes = Math.floor(seconds / 60);
-    const remaining = seconds % 60;
-    return `${String(minutes).padStart(2, "0")}:${String(
-      remaining
-    ).padStart(2, "0")}`;
+  function addChild() {
+    const name = newChildName.trim();
+
+    if (!name) {
+      alert("Entre le prénom de l'enfant.");
+      return;
+    }
+
+    const child: Child = {
+      id: `child-${Date.now()}`,
+      name,
+      avatar: newAvatar,
+      morningWins: 0,
+      eveningWins: 0,
+    };
+
+    setChildren((old) => [...old, child]);
+
+    setAssignments((old) => ({
+      ...old,
+      [`${child.id}:morning`]: [...bank.morning],
+      [`${child.id}:evening`]: [...bank.evening],
+    }));
+
+    setNewChildName("");
+    setNewAvatar(defaultAvatar);
+  }
+
+  function resetSession(child: Child) {
+    const key = keyFor(child.id, period);
+
+    setSessions((old) => ({
+      ...old,
+      [key]: emptySession(),
+    }));
   }
 
   if (!ready) {
     return (
-      <main className="min-h-screen flex items-center justify-center">
-        Chargement...
+      <main className="min-h-screen flex items-center justify-center bg-orange-50">
+        Chargement de Bouge tes fesses...
       </main>
     );
   }
 
-  const key = sessionKey(selectedChild, period);
-  const session = sessions[key] || emptySession();
-  const missions = assignments[key] || [];
-  const currentMission = missions[session.missionIndex];
-  const remaining = session.active ? session.deadline - now : 600000;
-
   return (
-    <main className="min-h-screen bg-gradient-to-b from-indigo-100 via-white to-orange-100 p-4 text-slate-800">
-      <div className="max-w-xl mx-auto">
-        <header className="flex items-center justify-between mb-6">
-          <button
-            onClick={() => {
-              setPage("home");
-              setAdultMode(false);
-            }}
-            className="bg-white rounded-full p-3 shadow"
-          >
-            <Home />
-          </button>
-
-          <h1 className="text-2xl font-black text-indigo-700 text-center">
-            Bouge tes fesses !
-          </h1>
+    <main className="min-h-screen bg-gradient-to-b from-orange-50 via-white to-indigo-50 p-3 sm:p-6 text-slate-800">
+      <div className="max-w-5xl mx-auto">
+        <header className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-black text-indigo-800">
+              Bouge tes fesses !
+            </h1>
+            <p className="text-sm text-slate-500">
+              Les défis des champions
+            </p>
+          </div>
 
           <button
-            onClick={() => setAdultMode(!adultMode)}
-            className="bg-white rounded-full p-3 shadow"
+            onClick={() => setParentMode(!parentMode)}
+            className="flex items-center gap-2 rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-sm font-bold"
           >
-            <Settings />
+            <Settings size={19} />
+            Parents
           </button>
         </header>
 
-        {page === "home" && (
-          <>
-            <div className="text-center mb-6">
-              <h2 className="text-3xl font-black mb-2">
-                Coucou les champions !
-              </h2>
-              <p className="text-slate-600">
-                Qui va relever le défi aujourd'hui ?
-              </p>
-            </div>
+        <div className="grid grid-cols-2 gap-3 mb-6">
+          <button
+            onClick={() => setPeriod("morning")}
+            className={`rounded-2xl p-4 font-black flex items-center justify-center gap-2 ${
+              period === "morning"
+                ? "bg-orange-400 text-white shadow-lg"
+                : "bg-white text-slate-600"
+            }`}
+          >
+            <Sun />
+            MATIN
+          </button>
 
-            <div className="grid grid-cols-2 gap-4">
-              {children.map((child, index) => (
-                <button
-                  key={child.name}
-                  onClick={() => {
-                    setSelectedChild(index);
-                    setPage("child");
-                  }}
-                  className="bg-white rounded-3xl p-5 shadow-lg border-2 border-white hover:border-indigo-300"
-                >
-                  <div className="text-7xl mb-3">{child.avatar}</div>
-                  <div className="text-2xl font-black">{child.name}</div>
-                  <div className="text-sm text-yellow-600 mt-2">
-                    <Star className="inline" size={16} />{" "}
-                    {child.eveningStreak} soirées réussies
+          <button
+            onClick={() => setPeriod("evening")}
+            className={`rounded-2xl p-4 font-black flex items-center justify-center gap-2 ${
+              period === "evening"
+                ? "bg-indigo-600 text-white shadow-lg"
+                : "bg-white text-slate-600"
+            }`}
+          >
+            <Moon />
+            SOIR
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-black">
+            {period === "morning" ? "Les missions du matin" : "Les missions du soir"}
+          </h2>
+          <span className="text-xs text-slate-500">
+            {children.length} enfant(s)
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {children.map((child) => {
+            const key = keyFor(child.id, period);
+            const session = sessions[key] || emptySession();
+            const missions = assignments[key] || [];
+            const remaining = session.active
+              ? session.deadline - now
+              : 600000;
+
+            const currentMission = missions[session.missionIndex];
+
+            const completedCount = session.completed.length;
+
+            return (
+              <section
+                key={child.id}
+                className="bg-white rounded-3xl shadow-lg border border-slate-100 p-4 sm:p-5"
+              >
+                <div className="flex items-center gap-3 mb-4">
+                  <AvatarView avatar={child.avatar} />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-2xl font-black truncate">
+                      {child.name}
+                    </h3>
+                    <p className="text-sm text-slate-500">
+                      {missions.length} missions prévues
+                    </p>
                   </div>
-                </button>
-              ))}
+                  <div className="text-right text-xs text-slate-500">
+                    <Trophy size={20} className="ml-auto text-yellow-500 mb-1" />
+                    <div>{period === "morning" ? child.morningWins : child.eveningWins}</div>
+                    <div>réussites</div>
+                  </div>
+                </div>
+
+                {parentMode ? (
+                  <div className="rounded-2xl bg-slate-50 p-3">
+                    <h4 className="font-black mb-2">
+                      Choisir les missions de {child.name}
+                    </h4>
+
+                    {bank[period].map((mission) => (
+                      <label
+                        key={mission}
+                        className="flex items-center gap-3 py-2 border-b border-slate-200 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={missions.includes(mission)}
+                          onChange={() => toggleMission(child, mission)}
+                          className="w-5 h-5 accent-indigo-600"
+                        />
+                        <span>{mission}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <>
+                    <div className="rounded-2xl bg-indigo-50 p-4 text-center mb-3">
+                      {session.finished ? (
+                        <>
+                          <div className="text-4xl mb-2">🏆</div>
+                          <h4 className="text-xl font-black text-green-700">
+                            Bravo {child.name} !
+                          </h4>
+                          <p className="text-sm text-slate-600">
+                            Toutes les missions sont terminées !
+                          </p>
+                        </>
+                      ) : session.active ? (
+                        <>
+                          <p className="text-xs font-black text-indigo-600 mb-2">
+                            MISSION EN COURS
+                          </p>
+                          <h4 className="font-black text-lg min-h-12">
+                            {currentMission}
+                          </h4>
+                          <div className="text-5xl font-black text-indigo-700 my-3 tabular-nums">
+                            {formatTime(remaining)}
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            Mission {session.missionIndex + 1} sur {missions.length}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-4xl mb-2">🚀</div>
+                          <h4 className="text-lg font-black">
+                            Prêt(e), {child.name} ?
+                          </h4>
+                          <p className="text-sm text-slate-500">
+                            Chaque mission dure 10 minutes.
+                          </p>
+                          <div className="text-4xl font-black text-indigo-700 my-3">
+                            10:00
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {session.active ? (
+                      <button
+                        onClick={() => finishMission(child)}
+                        className="w-full rounded-2xl bg-green-500 hover:bg-green-600 text-white font-black p-4 flex justify-center items-center gap-2"
+                      >
+                        <CheckCircle2 />
+                        Mission terminée !
+                      </button>
+                    ) : session.finished ? (
+                      <button
+                        onClick={() => resetSession(child)}
+                        className="w-full rounded-2xl bg-indigo-600 text-white font-bold p-3 flex items-center justify-center gap-2"
+                      >
+                        <RotateCcw size={18} />
+                        Recommencer
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => startSession(child)}
+                        disabled={missions.length === 0}
+                        className="w-full rounded-2xl bg-indigo-600 disabled:bg-slate-300 text-white font-black p-4 flex justify-center items-center gap-2"
+                      >
+                        <Play fill="white" />
+                        TOP DÉPART !
+                      </button>
+                    )}
+
+                    <div className="mt-4">
+                      <div className="flex justify-between text-xs text-slate-500 mb-2">
+                        <span>Progression</span>
+                        <span>{completedCount} / {missions.length}</span>
+                      </div>
+                      <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-green-500 rounded-full transition-all"
+                          style={{
+                            width: `${missions.length ? (completedCount / missions.length) * 100 : 0}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })}
+        </div>
+
+        {parentMode && (
+          <section className="mt-6 bg-white rounded-3xl p-5 shadow-lg border border-slate-100">
+            <h2 className="text-xl font-black mb-4 flex items-center gap-2">
+              <Settings />
+              Espace parents
+            </h2>
+
+            <h3 className="font-bold mb-2">Ajouter une mission à la banque</h3>
+            <div className="flex gap-2 mb-6">
+              <input
+                value={newMission}
+                onChange={(event) => setNewMission(event.target.value)}
+                placeholder="Exemple : ranger ses chaussures"
+                className="min-w-0 flex-1 rounded-xl border p-3"
+              />
+              <button
+                onClick={addMission}
+                className="bg-indigo-600 text-white rounded-xl px-4"
+              >
+                <Plus />
+              </button>
             </div>
 
-            <div className="mt-8 bg-white rounded-3xl p-5 shadow">
-              <h3 className="text-xl font-bold mb-2">
-                <Trophy className="inline text-yellow-500 mr-2" />
-                Le défi des 10 soirées
-              </h3>
-              <p className="text-slate-600">
-                Dix soirées réussies pour gagner le droit de demander une
-                récompense à maman !
-              </p>
-            </div>
-          </>
-        )}
+            <h3 className="font-bold mb-3 flex items-center gap-2">
+              <Users />
+              Ajouter un enfant
+            </h3>
 
-        {page === "child" && (
-          <>
+            <input
+              value={newChildName}
+              onChange={(event) => setNewChildName(event.target.value)}
+              placeholder="Prénom de l'enfant"
+              className="w-full rounded-xl border p-3 mb-4"
+            />
+
+            <div className="bg-slate-50 rounded-2xl p-4 mb-4">
+              <p className="font-bold mb-3">Construire son avatar</p>
+
+              <div className="flex justify-center mb-4">
+                <AvatarView avatar={newAvatar} />
+              </div>
+
+              <p className="text-sm font-semibold mb-2">Visage</p>
+              <div className="flex flex-wrap gap-2 mb-4">
+                {["🙂", "😊", "😎", "🥰", "🦁", "🐯", "🐸", "🐵", "🐼", "🐻", "🐍"].map((value) => (
+                  <button
+                    key={value}
+                    onClick={() => setNewAvatar((old) => ({ ...old, face: value }))}
+                    className={`text-2xl p-2 rounded-xl ${newAvatar.face === value ? "bg-indigo-200" : "bg-white"}`}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-sm font-semibold mb-2">Yeux</p>
+              <div className="flex flex-wrap gap-2 mb-4">
+                {["👀", "😉", "😎", "😍", "🤩", "🥹"].map((value) => (
+                  <button
+                    key={value}
+                    onClick={() => setNewAvatar((old) => ({ ...old, eyes: value }))}
+                    className={`text-2xl p-2 rounded-xl ${newAvatar.eyes === value ? "bg-indigo-200" : "bg-white"}`}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-sm font-semibold mb-2">Coiffure</p>
+              <div className="flex flex-wrap gap-2 mb-4">
+                {["〰️", "🦱", "🦰", "🦳", "💇", "🎀", "🧢", "👑"].map((value) => (
+                  <button
+                    key={value}
+                    onClick={() => setNewAvatar((old) => ({ ...old, hair: value }))}
+                    className={`text-2xl p-2 rounded-xl ${newAvatar.hair === value ? "bg-indigo-200" : "bg-white"}`}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-sm font-semibold mb-2">Nez</p>
+              <div className="flex flex-wrap gap-2">
+                {["👃", "🐽", "•", "♥️"].map((value) => (
+                  <button
+                    key={value}
+                    onClick={() => setNewAvatar((old) => ({ ...old, nose: value }))}
+                    className={`text-2xl p-2 rounded-xl ${newAvatar.nose === value ? "bg-indigo-200" : "bg-white"}`}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <button
-              onClick={() => setPage("home")}
-              className="flex items-center gap-2 mb-5 text-indigo-700 font-bold"
+              onClick={addChild}
+              className="w-full bg-green-600 text-white rounded-2xl p-4 font-black"
             >
-              <ArrowLeft size={20} /> Retour
+              <Plus className="inline mr-2" />
+              Ajouter cet enfant
             </button>
 
-            <div className="text-center mb-6">
-              <div className="text-7xl">{children[selectedChild].avatar}</div>
-              <h2 className="text-3xl font-black">
-                {children[selectedChild].name}
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 mb-5">
-              <button
-                onClick={() => setPeriod("morning")}
-                className={`rounded-2xl p-4 font-bold ${
-                  period === "morning"
-                    ? "bg-orange-400 text-white"
-                    : "bg-white"
-                }`}
-              >
-                <Sun className="mx-auto mb-1" />
-                Matin
-              </button>
-
-              <button
-                onClick={() => setPeriod("evening")}
-                className={`rounded-2xl p-4 font-bold ${
-                  period === "evening"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-white"
-                }`}
-              >
-                <Moon className="mx-auto mb-1" />
-                Soir
-              </button>
-            </div>
-
-            {adultMode ? (
-              <section className="bg-white rounded-3xl p-5 shadow-lg mb-5">
-                <h3 className="text-xl font-black mb-3">
-                  Choisir les missions
-                </h3>
-
-                {bank[period].map((mission) => (
-                  <label
-                    key={mission}
-                    className="flex items-center gap-3 py-3 border-b"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={missions.includes(mission)}
-                      onChange={() => toggleMission(mission)}
-                      className="w-5 h-5"
-                    />
-                    <span>{mission}</span>
-                  </label>
-                ))}
-
-                <div className="flex gap-2 mt-4">
-                  <input
-                    value={newMission}
-                    onChange={(event) => setNewMission(event.target.value)}
-                    placeholder="Nouvelle mission..."
-                    className="min-w-0 flex-1 border rounded-xl px-3 py-2"
-                  />
-                  <button
-                    onClick={addMission}
-                    className="bg-indigo-600 text-white rounded-xl p-3"
-                  >
-                    <Plus />
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => setAdultMode(false)}
-                  className="w-full mt-4 bg-indigo-600 text-white rounded-xl p-3 font-bold"
-                >
-                  Terminer
-                </button>
-              </section>
-            ) : (
-              <>
-                <section className="bg-white rounded-3xl p-5 shadow-lg mb-5">
-                  <h3 className="text-xl font-black mb-3">
-                    Mes missions {period === "morning" ? "du matin" : "du soir"}
-                  </h3>
-
-                  {missions.length === 0 ? (
-                    <p className="text-slate-500">
-                      Aucune mission choisie pour le moment.
-                    </p>
-                  ) : (
-                    missions.map((mission, index) => (
-                      <div
-                        key={`${mission}-${index}`}
-                        className={`flex items-center gap-3 py-3 border-b ${
-                          session.completed.includes(index)
-                            ? "text-green-600"
-                            : ""
-                        }`}
-                      >
-                        <CheckCircle2
-                          className={
-                            session.completed.includes(index)
-                              ? "text-green-500"
-                              : "text-slate-300"
-                          }
-                        />
-                        <span
-                          className={
-                            session.completed.includes(index)
-                              ? "line-through"
-                              : ""
-                          }
-                        >
-                          {mission}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </section>
-
-                {session.finished ? (
-                  <div className="bg-yellow-100 rounded-3xl p-6 text-center shadow">
-                    <div className="text-6xl mb-3">🏆</div>
-                    <h3 className="text-2xl font-black">
-                      Bravo {children[selectedChild].name} !
-                    </h3>
-                    Toutes les missions sont terminées !
-                  </div>
-                ) : (
-                  <section className="bg-white rounded-3xl p-6 shadow-lg text-center">
-                    {session.active ? (
-                      <>
-                        <div className="text-sm font-bold text-indigo-600 mb-2">
-                          MISSION EN COURS
-                        </div>
-                        <h3 className="text-2xl font-black mb-4">
-                          {currentMission}
-                        </h3>
-                        <div className="text-5xl font-black text-indigo-700 mb-5 tabular-nums">
-                          {formatTime(remaining)}
-                        </div>
-                        <div className="text-slate-500 mb-4">
-                          Mission {session.missionIndex + 1} sur{" "}
-                          {missions.length}
-                        </div>
-                        <button
-                          onClick={completeMission}
-                          className="w-full bg-green-500 text-white rounded-2xl p-4 text-xl font-black"
-                        >
-                          <CheckCircle2 className="inline mr-2" />
-                          Mission terminée !
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <Clock
-                          size={48}
-                          className="mx-auto text-indigo-500 mb-3"
-                        />
-                        <h3 className="text-xl font-black mb-4">
-                          Prêt pour le défi ?
-                        </h3>
-                        <button
-                          onClick={startSession}
-                          disabled={missions.length === 0}
-                          className="w-full bg-indigo-600 disabled:bg-slate-300 text-white rounded-2xl p-4 text-xl font-black"
-                        >
-                          TOP DÉPART !
-                        </button>
-                      </>
-                    )}
-                  </section>
-                )}
-              </>
-            )}
-
-            {period === "evening" && (
-              <section className="bg-white rounded-3xl p-5 shadow mt-5 text-center">
-                <div className="text-5xl mb-2">🤱</div>
-                <h3 className="text-xl font-black">
-                  La récompense de maman
-                </h3>
-                <p className="text-slate-600 mb-3">
-                  {children[selectedChild].eveningStreak} soirée(s) réussie(s)
-                  sur 10
-                </p>
-
-                <div className="flex gap-1 mb-3">
-                  {Array.from({ length: 10 }).map((_, index) => (
-                    <div
-                      key={index}
-                      className={`h-3 flex-1 rounded-full ${
-                        index < children[selectedChild].eveningStreak
-                          ? "bg-yellow-400"
-                          : "bg-slate-200"
-                      }`}
-                    />
-                  ))}
-                </div>
-
-                {children[selectedChild].eveningStreak >= 10 ? (
-                  <p className="font-bold text-green-600">
-                    Tu peux demander une récompense à maman !
-                  </p>
-                ) : (
-                  <p className="text-sm text-slate-500">
-                    Encore{" "}
-                    {10 - children[selectedChild].eveningStreak} soirée(s) !
-                  </p>
-                )}
-              </section>
-            )}
-          </>
+            <button
+              onClick={() => setParentMode(false)}
+              className="w-full mt-3 bg-slate-100 rounded-2xl p-3 font-bold"
+            >
+              Fermer l'espace parents
+            </button>
+          </section>
         )}
+
+        {!parentMode && (
+          <div className="mt-6 rounded-3xl bg-white p-4 shadow text-center">
+            <Volume2 className="mx-auto text-indigo-600 mb-2" />
+            <p className="font-bold">Les rappels parlent toujours à l'enfant concerné.</p>
+            <p className="text-xs text-slate-500 mt-1">
+              Les chronomètres sont indépendants. Laisse l'application ouverte pour les rappels.
+            </p>
+          </div>
+        )}
+
+        <footer className="text-center text-xs text-slate-400 py-6">
+          Bouge tes fesses ! · Les champions du quotidien
+        </footer>
       </div>
     </main>
   );
